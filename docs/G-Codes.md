@@ -1370,8 +1370,11 @@ stops when the probe pin clears. `G38.5` behaves like `G38.4`, but the
 move is not aborted if the probe does not clear within the move
 distance.
 
-At least one of the `X`, `Y`, or `Z` parameters must be supplied, and
-the target of an axis is interpreted like the target of a `G1` move
+At least one of the `X`, `Y`, or `Z` parameters must be supplied, or
+exactly one extra axis listed in the probe's `extra_axes` option (for
+example `G38.2 A-10`); an extra axis can not be combined with `X`, `Y`,
+or `Z`, and a homeable extra axis must be homed first. The target of an
+axis is interpreted like the target of a `G1` move
 (absolute or relative, according to the current G-Code state). The `F`
 parameter sets the probing speed in mm/s. The axes move towards the
 given target position until the probe pin changes state. The result of

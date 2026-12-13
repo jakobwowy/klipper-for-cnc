@@ -1,0 +1,7 @@
+# Probing an extra axis beyond position_max must fail.
+DICTIONARY atmega2560.dict
+CONFIG probe_g38_extra_axis.cfg
+SHOULD_FAIL
+
+G28
+G38.2 A60

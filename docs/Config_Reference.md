@@ -2489,10 +2489,17 @@ pin:
 #recovery_time: 0.4
 #   Time (in seconds) to dwell before beginning a probing move. The
 #   default is 0.4 seconds.
+#extra_axes:
+#   A comma separated list of extra axes that this probe may move,
+#   for example "A" or "A, B". Each axis must be declared with the
+#   gcode_axis option of a [manual_stepper] section. The default is
+#   empty, which limits probing to X, Y and Z.
 ```
 
-Only X, Y, and Z may be given as the target of a G38 move - the extra
-axes (including the extruder axis) can not be probed.
+By default only X, Y, and Z may be given as the target of a G38 move.
+An extra axis listed in `extra_axes` may be probed on its own, one axis
+per move; it can not be combined with X, Y, or Z in the same move. The
+extruder axis can not be probed.
 
 This section is optional if named probes are configured: when no
 `[probe_G38]` section is present, the plain `G38.*` and `QUERY_PROBE`

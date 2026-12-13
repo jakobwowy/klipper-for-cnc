@@ -1,0 +1,4 @@
+# extra_axes without a matching [manual_stepper] must fail at startup.
+DICTIONARY atmega2560.dict
+CONFIG probe_g38_extra_axis_missing.cfg
+SHOULD_FAIL

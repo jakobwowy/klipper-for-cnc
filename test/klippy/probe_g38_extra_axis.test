@@ -1,0 +1,51 @@
+# Directional G38 probing on extra axes ([probe_G38_multi] extra_axes).
+#
+# In file-output mode the simulated MCU reports the probe trigger at the end
+# of each move, so every probing move ends on its target. "No trigger"
+# behavior is covered by test/unit/test_probe_g38.py.
+DICTIONARY atmega2560.dict
+CONFIG probe_g38_extra_axis.cfg
+
+# Home XYZ and the homeable extra axis A.
+G28
+G1 F3000
+G1 X50 Y50 Z10 A40
+
+# The plain G38 commands use the first named probe ("touch").
+G38.2 A5 F600
+G38.3 A10
+G38.4 A30
+G38.5 A20
+
+# Named probe commands on both extra axes. B has no endstop and needs no
+# homing.
+MULTIPROBE_TOWARD PROBE_NAME=touch A=5 F=600
+MULTIPROBE_TOWARD_NOERROR PROBE_NAME=touch B=10
+MULTIPROBE_AWAY PROBE_NAME=touch A=15
+MULTIPROBE_AWAY_NOERROR PROBE_NAME=touch B=5
+
+# Regression: the next G-Code move must start where the probe stopped.
+# Probing from A=5 to A=45 and then moving A by -44 ends at A=1. With a
+# stale G-Code position (A=5) the relative move would end at A=-39 and
+# fail with "Move out of range".
+G1 A5
+G38.2 A45
+G91
+G1 A-44
+G90
+
+# Relative probing on an extra axis.
+G1 A20
+G91
+G38.2 A-10
+G90
+
+# X, Y and Z probing still works while the extra axis steppers are
+# attached to the probe, for both probes.
+G38.2 X90 F1500
+MULTIPROBE_TOWARD PROBE_NAME=other Z=5 F=600
+
+# Normal moves after probing.
+G1 X20 Y20 Z20 A10 B10 F3000
+QUERY_PROBE
+QUERY_ENDSTOPS

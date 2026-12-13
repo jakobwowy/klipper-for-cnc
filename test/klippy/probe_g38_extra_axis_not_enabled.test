@@ -1,0 +1,7 @@
+# A probe without extra_axes keeps the default and can not probe A.
+DICTIONARY atmega2560.dict
+CONFIG probe_g38_extra_axis.cfg
+SHOULD_FAIL
+
+G28
+MULTIPROBE_TOWARD PROBE_NAME=other A=5

@@ -44,8 +44,9 @@ migration are recorded in
   slows down the XYZ part of the same move. Each extra axis has its own
   `velocity` and `accel`, and `limit_velocity` / `limit_accel` can cap the
   speed that a `G1` move gives it.
-- Directional probing moves only X, Y and Z. The extruder and the extra axes
-  cannot be probed.
+- Directional probing moves X, Y and Z by default. An extra axis can be
+  probed when the probe lists it in `extra_axes`, one axis per move and not
+  together with X, Y or Z. The extruder cannot be probed.
 - `[probe_G38]` and `[probe_G38_multi]` are separate from the upstream
   `[probe]` section. `bed_mesh`, `PROBE`, `PROBE_CALIBRATE` and the
   `probe:z_virtual_endstop` pin need the upstream `[probe]` section, which this
@@ -203,6 +204,32 @@ recovery_time: 0.4
   webhook that frontends use for their endstop panel.
 - `[probe_G38]` does not consume nozzle or bed offsets, and does not provide
   the `probe:z_virtual_endstop` pin, so it cannot be used by `bed_mesh`.
+
+### Probing on an extra axis
+
+A probe can also move an extra axis, for example a touch probe that is
+lowered by its own linear axis instead of Z. List the axes in `extra_axes`:
+
+```yaml
+[manual_stepper probe_axis]
+# ... pins, endstop_pin, position_min/max ...
+gcode_axis: A
+
+[probe_G38_multi touch]
+pin: ^PA5
+extra_axes: A
+```
+
+- `G38.2 A-10` (or `MULTIPROBE_TOWARD PROBE_NAME=touch A=-10`) moves only the
+  A axis until the probe triggers. All four variants work.
+- One extra axis per move. Mixing it with X, Y or Z, or naming two extra axes,
+  is an error; split such a move into two probing moves.
+- An extra axis with an endstop must be homed first, and the target must lie
+  within `position_min` / `position_max` (unless `M211 S0`).
+- Without `extra_axes` nothing changes: the probe moves only X, Y and Z, and
+  extra axis words in a G38 command are ignored as before.
+- The probe pin and the extra axis stepper are best on the same MCU, like any
+  homing endstop.
 
 ### Multiple named probes: `[probe_G38_multi <name>]`
 
