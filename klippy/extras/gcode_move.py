@@ -5,6 +5,21 @@
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
 
+# Coordinates with attribute access for every mapped axis, extra axes included
+# (gcode_position.a in macros). The axis map is set by GCodeMove.
+class AxisCoord(tuple):
+    __slots__ = ()
+    axis_map = {'X': 0, 'Y': 1, 'Z': 2, 'E': 3}
+    def __new__(cls, t):
+        if len(t) < 4:
+            t = tuple(t) + (0.,) * (4 - len(t))
+        return tuple.__new__(cls, t)
+    def __getattr__(self, name):
+        index = AxisCoord.axis_map.get(name.upper())
+        if index is None or index >= len(self):
+            raise AttributeError(name)
+        return self[index]
+
 class GCodeMove:
     def __init__(self, config):
         self.printer = printer = config.get_printer()
@@ -32,7 +47,7 @@ class GCodeMove:
         gcode.register_command('M114', self.cmd_M114, True)
         gcode.register_command('GET_POSITION', self.cmd_GET_POSITION, True,
                                desc=self.cmd_GET_POSITION_help)
-        self.Coord = gcode.Coord
+        self.Coord = AxisCoord
         # G-Code coordinate manipulation
         self.absolute_coord = self.allow_absolute_extrude = True
         self.base_position = [0.0, 0.0, 0.0, 0.0]
@@ -143,6 +158,7 @@ class GCodeMove:
                 continue
             axis_map[gcode_id] = index
         self.axis_map = axis_map
+        AxisCoord.axis_map = dict(axis_map)
         self.base_position[4:] = [0.] * (len(extra_axes) - 4)
         self.homing_position[4:] = [0.] * (len(extra_axes) - 4)
         self.reset_last_position()
@@ -196,13 +212,15 @@ class GCodeMove:
         self.absolute_coord = False
     def cmd_G92(self, gcmd):
         # Set position
-        offsets = [ gcmd.get_float(a, None) for a in 'XYZE' ]
-        for i, offset in enumerate(offsets):
+        found = False
+        for axis, i in self.axis_map.items():
+            offset = gcmd.get_float(axis, None)
             if offset is not None:
-                if i == 3:
+                found = True
+                if axis == 'E':
                     offset *= self.extrude_factor
                 self.base_position[i] = self.last_position[i] - offset
-        if offsets == [None, None, None, None]:
+        if not found:
             self.base_position[:4] = self.last_position[:4]
     def cmd_M114(self, gcmd):
         # Get Current Position
@@ -224,8 +242,8 @@ class GCodeMove:
         self.extrude_factor = new_extrude_factor
     cmd_SET_GCODE_OFFSET_help = "Set a virtual offset to g-code positions"
     def cmd_SET_GCODE_OFFSET(self, gcmd):
-        move_delta = [0., 0., 0., 0.]
-        for pos, axis in enumerate('XYZE'):
+        move_delta = [0.] * len(self.homing_position)
+        for axis, pos in self.axis_map.items():
             offset = gcmd.get_float(axis, None)
             if offset is None:
                 offset = gcmd.get_float(axis + '_ADJUST', None)
