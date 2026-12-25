@@ -10,82 +10,61 @@ class ProbeG38Multi(ProbeG38):
         if not self.probe_name:
             raise config.error("probe_G38_multi requires a probe name")
         self.selected = False
-        super().__init__(config, "probe_" + self.probe_name)
+        super().__init__(config, 'probe_' + self.probe_name)
 
     def register_commands(self):
-        gcode = self.printer.lookup_object("gcode")
-        for command in (
-            "MULTIPROBE_TOWARD",
-            "MULTIPROBE_TOWARD_NOERROR",
-            "MULTIPROBE_AWAY",
-            "MULTIPROBE_AWAY_NOERROR",
-        ):
+        gcode = self.printer.lookup_object('gcode')
+        for command in ("MULTIPROBE_TOWARD", "MULTIPROBE_TOWARD_NOERROR",
+                        "MULTIPROBE_AWAY", "MULTIPROBE_AWAY_NOERROR"):
             gcode.register_mux_command(
-                command,
-                "PROBE_NAME",
-                self.probe_name,
+                command, "PROBE_NAME", self.probe_name,
                 getattr(self, "cmd_" + command),
-                desc=getattr(self, "cmd_" + command + "_help"),
-            )
+                desc=getattr(self, "cmd_" + command + "_help"))
         # Names of the earlier CNC Klipper, numbered like G38.2 to G38.5; the
         # existing machine macros call these.
-        for number, command in (
-            ("2", "MULTIPROBE_TOWARD"),
-            ("3", "MULTIPROBE_TOWARD_NOERROR"),
-            ("4", "MULTIPROBE_AWAY"),
-            ("5", "MULTIPROBE_AWAY_NOERROR"),
-        ):
+        for number, command in (("2", "MULTIPROBE_TOWARD"),
+                                ("3", "MULTIPROBE_TOWARD_NOERROR"),
+                                ("4", "MULTIPROBE_AWAY"),
+                                ("5", "MULTIPROBE_AWAY_NOERROR")):
             gcode.register_mux_command(
-                "MULTIPROBE" + number,
-                "PROBE_NAME",
-                self.probe_name,
+                "MULTIPROBE" + number, "PROBE_NAME", self.probe_name,
                 getattr(self, "cmd_" + command),
-                desc=getattr(self, "cmd_" + command + "_help"),
-            )
+                desc=getattr(self, "cmd_" + command + "_help"))
         gcode.register_mux_command(
-            "QUERY_PROBE_MUX",
-            "PROBE_NAME",
-            self.probe_name,
-            self.cmd_QUERY_PROBE,
-            desc=self.cmd_QUERY_PROBE_help,
-        )
+            "QUERY_PROBE_MUX", "PROBE_NAME", self.probe_name,
+            self.cmd_QUERY_PROBE, desc=self.cmd_QUERY_PROBE_help)
         gcode.register_mux_command(
-            "SET_PROBE_G38",
-            "PROBE_NAME",
-            self.probe_name,
-            self.cmd_SET_PROBE_G38,
-            desc=self.cmd_SET_PROBE_G38_help,
-        )
+            "SET_PROBE_G38", "PROBE_NAME", self.probe_name,
+            self.cmd_SET_PROBE_G38, desc=self.cmd_SET_PROBE_G38_help)
         # The plain G38 commands are shared with a [probe_G38] section, which
         # always takes precedence over this fallback. Wait until every section
         # has been loaded before claiming the still unclaimed commands, so that
         # the configuration file order does not matter.
-        self.printer.register_event_handler("klippy:connect", self._handle_connect)
+        self.printer.register_event_handler("klippy:connect",
+                                            self._handle_connect)
 
     def _handle_connect(self):
-        gcode = self.printer.lookup_object("gcode")
+        gcode = self.printer.lookup_object('gcode')
         if "G38.2" in gcode.ready_gcode_handlers:
             return
-        gcode.register_command(
-            "G38.2", self._cmd_G38_2, when_not_ready=False, desc=self.cmd_G38_2_help
-        )
-        gcode.register_command(
-            "G38.3", self._cmd_G38_3, when_not_ready=False, desc=self.cmd_G38_3_help
-        )
-        gcode.register_command(
-            "G38.4", self._cmd_G38_4, when_not_ready=False, desc=self.cmd_G38_4_help
-        )
-        gcode.register_command(
-            "G38.5", self._cmd_G38_5, when_not_ready=False, desc=self.cmd_G38_5_help
-        )
-        gcode.register_command(
-            "QUERY_PROBE", self._cmd_QUERY_PROBE, desc=self.cmd_QUERY_PROBE_help
-        )
+        gcode.register_command("G38.2", self._cmd_G38_2,
+                               when_not_ready=False,
+                               desc=self.cmd_G38_2_help)
+        gcode.register_command("G38.3", self._cmd_G38_3,
+                               when_not_ready=False,
+                               desc=self.cmd_G38_3_help)
+        gcode.register_command("G38.4", self._cmd_G38_4,
+                               when_not_ready=False,
+                               desc=self.cmd_G38_4_help)
+        gcode.register_command("G38.5", self._cmd_G38_5,
+                               when_not_ready=False,
+                               desc=self.cmd_G38_5_help)
+        gcode.register_command("QUERY_PROBE", self._cmd_QUERY_PROBE,
+                               desc=self.cmd_QUERY_PROBE_help)
 
     def _all_probes(self):
-        return [
-            obj for name, obj in self.printer.lookup_objects(module="probe_G38_multi")
-        ]
+        return [obj for name, obj in self.printer.lookup_objects(
+            module="probe_G38_multi")]
 
     def _selected_probe(self):
         probes = self._all_probes()
@@ -124,26 +103,22 @@ class ProbeG38Multi(ProbeG38):
         self._probe(gcmd, error_out, trigger_invert)
 
     cmd_MULTIPROBE_TOWARD_help = (
-        "Probe toward workpiece with named probe; error on failure"
-    )
-
+        "Probe toward workpiece with named probe; error on failure")
     def cmd_MULTIPROBE_TOWARD(self, gcmd):
         self._run_multi(gcmd, True, True)
 
-    cmd_MULTIPROBE_TOWARD_NOERROR_help = "Probe toward workpiece with named probe"
-
+    cmd_MULTIPROBE_TOWARD_NOERROR_help = (
+        "Probe toward workpiece with named probe")
     def cmd_MULTIPROBE_TOWARD_NOERROR(self, gcmd):
         self._run_multi(gcmd, False, True)
 
     cmd_MULTIPROBE_AWAY_help = (
-        "Probe away from workpiece with named probe; error on failure"
-    )
-
+        "Probe away from workpiece with named probe; error on failure")
     def cmd_MULTIPROBE_AWAY(self, gcmd):
         self._run_multi(gcmd, True, False)
 
-    cmd_MULTIPROBE_AWAY_NOERROR_help = "Probe away from workpiece with named probe"
-
+    cmd_MULTIPROBE_AWAY_NOERROR_help = (
+        "Probe away from workpiece with named probe")
     def cmd_MULTIPROBE_AWAY_NOERROR(self, gcmd):
         self._run_multi(gcmd, False, False)
 
