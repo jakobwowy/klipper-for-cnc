@@ -95,9 +95,14 @@ class GCodeCommand:
         return self.get(name, default, parser=float, minval=minval,
                         maxval=maxval, above=above, below=below)
 
+# Raised for commands that were cut short on purpose (see abort_commands)
+class CommandAborted(CommandError):
+    pass
+
 # Parse and dispatch G-Code commands
 class GCodeDispatch:
     error = CommandError
+    aborted_error = CommandAborted
     Coord = Coord
     def __init__(self, printer):
         self.printer = printer
@@ -109,6 +114,7 @@ class GCodeDispatch:
         # Command handling
         self.is_printer_ready = False
         self.mutex = printer.get_reactor().mutex()
+        self.abort_msg = None
         self.output_callbacks = []
         self.base_gcode_handlers = self.gcode_handlers = {}
         self.ready_gcode_handlers = {}
@@ -220,7 +226,13 @@ class GCodeDispatch:
             # Invoke handler for command
             handler = self.gcode_handlers.get(cmd, self.cmd_default)
             try:
+                if cmd != 'M112':
+                    self.check_abort()
                 handler(gcmd)
+            except self.aborted_error as e:
+                # Not a failure - the code requesting the abort reports it
+                if not need_ack:
+                    raise
             except self.error as e:
                 self._respond_error(str(e))
                 self.printer.send_event("gcode:command_error")
@@ -236,11 +248,28 @@ class GCodeDispatch:
             gcmd.ack()
     def run_script_from_command(self, script):
         self._process_commands(script.split('\n'), need_ack=False)
-    def run_script(self, script):
-        with self.mutex:
-            self._process_commands(script.split('\n'), need_ack=False)
+    def run_script(self, script, can_abort=False):
+        while 1:
+            with self.mutex:
+                if self.abort_msg is None or can_abort:
+                    self._process_commands(script.split('\n'), need_ack=False)
+                    return
+            # Scripts of buttons, timers, etc. are not part of what is being
+            # aborted - run them afterwards
+            reactor = self.printer.get_reactor()
+            reactor.pause(reactor.monotonic() + 0.050)
     def get_mutex(self):
         return self.mutex
+    def abort_commands(self, msg):
+        # Refuse all further commands (also the remaining lines of running
+        # macros) until clear_abort().  The caller must take the mutex
+        # before clearing, so that everything started earlier has unwound.
+        self.abort_msg = msg
+    def clear_abort(self):
+        self.abort_msg = None
+    def check_abort(self):
+        if self.abort_msg is not None:
+            raise self.aborted_error(self.abort_msg)
     def create_gcode_command(self, command, commandline, params):
         return GCodeCommand(self, command, commandline, params, False)
     # Response handling

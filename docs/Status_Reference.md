@@ -461,6 +461,16 @@ The following information is available in the `quad_gantry_level` object
 - `applied`: True if the gantry leveling process has been run and completed
   successfully.
 
+## quick_stop
+
+The following information is available in the `quick_stop` object:
+- `active`: True from the request until finish_gcode has completed.
+- `mode`: "ramp" or "hard" for the last quick stop, otherwise None.
+- `request_position`, `stop_position`: X, Y and Z position (without G-Code
+  offsets) at the last request and where the machine stopped. None during
+  a homing or probing move.
+- `step_window`: The time in seconds that steps are generated ahead at most.
+
 ## query_endstops
 
 The following information is available in the `query_endstops` object

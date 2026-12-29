@@ -285,7 +285,10 @@ class VirtualSD:
                 next_file_position = self.file_position + len(line) + 1
             self.next_file_position = next_file_position
             try:
-                self.gcode.run_script(line)
+                self.gcode.run_script(line, can_abort=True)
+            except self.gcode.aborted_error as e:
+                # Stopped on purpose - this is not an error in the file
+                break
             except self.gcode.error as e:
                 error_message = str(e)
                 try:

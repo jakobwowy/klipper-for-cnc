@@ -55,6 +55,9 @@ class PrinterMotionQueuing:
         self.do_kick_flush_timer = True
         self.last_flush_time = self.last_step_gen_time = 0.
         self.need_flush_time = self.need_step_gen_time = 0.
+        # How far ahead steps are generated while moving
+        self.sg_low_time = BGFLUSH_SG_LOW_TIME
+        self.sg_high_time = BGFLUSH_SG_HIGH_TIME
         # "Drip" timing (for homing and probing moves)
         self.drip_start_times = []
         # Register handlers
@@ -184,9 +187,33 @@ class PrinterMotionQueuing:
                 return
             self.reactor.pause(systime + min(1., wait))
     def flush_all_steps(self):
-        flush_time = self.need_step_gen_time
-        self._await_flush_time(flush_time)
+        while 1:
+            flush_time = self.need_step_gen_time
+            self._await_flush_time(flush_time)
+            if flush_time >= self.need_step_gen_time or not self.can_pause:
+                break
+            # Motion was replaced or added while waiting
         self._advance_flush_time(flush_time)
+    def set_step_gen_window(self, low_time=BGFLUSH_SG_LOW_TIME,
+                            high_time=BGFLUSH_SG_HIGH_TIME):
+        # Generated steps can't be recalled, so a short window allows a
+        # quicker stop but leaves less reserve if the host is delayed
+        self.sg_low_time = low_time
+        self.sg_high_time = high_time
+    def get_step_gen_window(self):
+        return self.sg_low_time, self.sg_high_time
+    def commit_step_gen(self):
+        # Return the earliest time at which motion can still be changed.  All
+        # steps up to that time have been generated upon return.
+        systime = self.reactor.monotonic()
+        restart_time = (self.mcu.estimated_print_time(systime) + MIN_KIN_TIME)
+        if restart_time > self.last_step_gen_time:
+            self._advance_flush_time(0., restart_time)
+        return self.last_step_gen_time
+    def truncate_step_gen(self, print_time):
+        # Motion after print_time was discarded.  Leave need_flush_time as it
+        # is - pwm_tool relies on it to refresh pins with a maximum duration.
+        self.need_step_gen_time = print_time
     def calc_step_gen_restart(self, est_print_time):
         kin_time = max(est_print_time + MIN_KIN_TIME, self.last_step_gen_time)
         return kin_time + self.kin_flush_delay
@@ -196,8 +223,8 @@ class PrinterMotionQueuing:
             aggr_sg_time = self.need_step_gen_time - 2.*self.kin_flush_delay
             if self.last_step_gen_time < aggr_sg_time:
                 # Actively stepping - want more aggressive flushing
-                want_sg_time = est_print_time + BGFLUSH_SG_HIGH_TIME
-                batch_time = BGFLUSH_SG_HIGH_TIME - BGFLUSH_SG_LOW_TIME
+                want_sg_time = est_print_time + self.sg_high_time
+                batch_time = self.sg_high_time - self.sg_low_time
                 next_batch_time = self.last_step_gen_time + batch_time
                 if next_batch_time > est_print_time:
                     # Improve run-to-run reproducibility by batching from last
@@ -220,7 +247,7 @@ class PrinterMotionQueuing:
             # Reschedule timer
             aggr_sg_time = self.need_step_gen_time - 2.*self.kin_flush_delay
             if self.last_step_gen_time < aggr_sg_time:
-                waketime = self.last_step_gen_time - BGFLUSH_SG_LOW_TIME
+                waketime = self.last_step_gen_time - self.sg_low_time
             else:
                 self.do_kick_flush_timer = True
                 max_flush_time = self.need_flush_time + BGFLUSH_EXTRA_TIME

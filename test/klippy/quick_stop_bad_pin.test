@@ -1,0 +1,6 @@
+# An unknown pin in spindle_pins must be refused at startup
+DICTIONARY atmega2560.dict
+CONFIG quick_stop_bad_pin.cfg
+SHOULD_FAIL
+
+G28

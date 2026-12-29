@@ -275,6 +275,16 @@ class MCU_trsync:
         for s in self._steppers:
             s.note_homing_end()
         return params['trigger_reason']
+    # Stop the steppers at once and drop their queued steps (outside of homing)
+    def trigger_now(self):
+        self._trsync_start_cmd.send([self._oid, 0, 0, 0])
+        for s in self._steppers:
+            self._stepper_stop_cmd.send([s.get_oid(), self._oid])
+        self._trsync_trigger_cmd.send([self._oid, self.REASON_HOST_REQUEST])
+    def finish_trigger_now(self):
+        self._trsync_query_cmd.send([self._oid, self.REASON_HOST_REQUEST])
+        for s in self._steppers:
+            s.note_homing_end()
 
 TRSYNC_TIMEOUT = 0.025
 TRSYNC_SINGLE_MCU_TIMEOUT = 0.250

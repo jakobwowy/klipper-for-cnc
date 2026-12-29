@@ -241,6 +241,7 @@ class ToolHead:
         self.extra_axes = [extruder]
         self.extra_axes_status = {}
         self.move_checks = []
+        self.queued_move_callbacks = []
         self._build_extra_axes_status()
         kin_name = config.get('kinematics')
         try:
@@ -283,6 +284,8 @@ class ToolHead:
         next_move_time = self.print_time
         with self.reactor.assert_no_pause():
             for move in moves:
+                for cb in self.queued_move_callbacks:
+                    cb(next_move_time, move)
                 if move.is_kinematic_move:
                     self.trapq_append(
                         self.trapq, next_move_time,
@@ -461,6 +464,32 @@ class ToolHead:
     def register_move_check(self, callback):
         # Called with every move before it is queued; may raise an error
         self.move_checks.append(callback)
+    def register_queued_move_callback(self, callback):
+        # Called as callback(print_time, move) once a move has its final timing
+        self.queued_move_callbacks.append(callback)
+    def take_lookahead_moves(self):
+        # Remove and return the moves that have no final timing yet.  Their
+        # timing callbacks are not invoked.
+        moves = self.lookahead.flush()
+        self.lookahead.reset()
+        return moves
+    def restart_from(self, print_time, pos):
+        # Forget all motion planned after print_time, where the toolhead is
+        # at pos.  Steps up to print_time must have been generated already.
+        # Callers must not pause before queuing what should happen instead.
+        self.lookahead.reset()
+        ffi_main, ffi_lib = chelper.get_ffi()
+        ffi_lib.trapq_set_position(self.trapq, print_time,
+                                   pos[0], pos[1], pos[2])
+        self.motion_queuing.truncate_step_gen(print_time)
+        self.commanded_pos[:] = pos
+        self.print_time = print_time
+        # Stay in "main" state so that print_time is not moved again
+        self.special_queuing_state = ""
+        self.need_check_pause = self.reactor.NEVER
+    def finish_restart(self):
+        # Hand over to normal operation after restart_from()
+        self._flush_lookahead()
     def get_extra_axes(self):
         return [None, None, None] + self.extra_axes
     def get_extra_axis_index(self, ea):

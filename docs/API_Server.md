@@ -147,6 +147,31 @@ transition to a "shutdown" state. It behaves similarly to the G-Code
 `M112` command. For example:
 `{"id": 123, "method": "emergency_stop"}`
 
+### quick_stop/ramp
+
+This endpoint is available when a
+[quick_stop config section](Config_Reference.md#quick_stop) is enabled. It
+stops the running program on its path, lifts Z and switches the spindle off.
+It does not wait for the running G-Code command. For example:
+`{"id": 123, "method": "quick_stop/ramp"}`
+might return:
+`{"id": 123, "result": {"result": "stopping", "velocity": 33.3,
+"step_window": 0.170, "stop_time": 0.237, "lift_time": 2.1,
+"request_position": [321.4, 900.0, 50.0],
+"stop_position": [328.2, 900.0, 50.0]}}`
+
+The times are in seconds from the request. The positions are without G-Code
+offsets. Other values of "result" are "idle" (nothing was running, nothing is
+done), "active" (a quick stop is already in progress) and "after_probe" (a
+homing or probing move is running: it ends as usual, the commands after it are
+dropped and Z is not lifted).
+
+### quick_stop/hard
+
+Like "quick_stop/ramp", but the steps in the micro-controllers are dropped and
+X, Y and Z must be homed again. During a homing or probing move it acts like
+"emergency_stop" and returns "shutdown".
+
 ### register_remote_method
 
 This endpoint allows clients to register methods that can be called

@@ -1566,6 +1566,20 @@ persisted in the config by issuing `SAVE_CONFIG` command, and if
 `[input_shaper]` was already enabled previously, these parameters
 take effect immediately.
 
+### [quick_stop]
+
+The following command is available when a
+[quick_stop config section](Config_Reference.md#quick_stop) is enabled.
+The stop itself is requested through the
+[API Server](API_Server.md#quick_stopramp).
+
+#### SET_STEP_WINDOW
+`SET_STEP_WINDOW SHORT=[0|1]`: With SHORT=1, generate steps less far ahead
+(see short_step_window) so that a quick stop takes effect earlier. This leaves
+less reserve if the host is delayed. The normal window is restored with
+SHORT=0, after a quick stop and when another file is loaded, but not at the end
+of a file. Use this for test cuts that are likely to be stopped.
+
 ### [respond]
 
 The following standard G-Code commands are available when the

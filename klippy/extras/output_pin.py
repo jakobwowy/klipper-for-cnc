@@ -62,6 +62,9 @@ class GCodeRequestQueue:
         self.rqueue.append((print_time, value))
         self.motion_queuing.note_mcu_movequeue_activity(
             print_time, is_step_gen=False)
+    def replace_requests(self, print_time, value):
+        self.rqueue = [r for r in self.rqueue if r[0] < print_time]
+        self._queue_request(print_time, value)
     def queue_gcode_request(self, value):
         self.toolhead.register_lookahead_callback(
             (lambda pt: self._queue_request(pt, value)))
@@ -242,6 +245,9 @@ class PrinterOutputPin:
             self.mcu_pin.set_pwm(print_time, value)
         else:
             self.mcu_pin.set_digital(print_time, value)
+    def set_value_at(self, print_time, value):
+        # Replaces requests that a program queued for a later time
+        self.gcrq.replace_requests(print_time, value / self.scale)
     def _template_update(self, text):
         try:
             value = float(text)

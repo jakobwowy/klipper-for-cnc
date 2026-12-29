@@ -2901,6 +2901,61 @@ max_gap:
 #   must be provided.
 ```
 
+### [quick_stop]
+
+Stop a running program quickly, lift Z with the spindle still running and
+switch the spindle off afterwards. The requests are webhook endpoints (see
+[API Server](API_Server.md#quick_stopramp)), as a G-Code command would have to
+wait for the command that is currently running. This is not an emergency stop:
+it needs a working host and keeps moving Z.
+
+There are two modes. "ramp" brakes on the planned path and keeps the reference
+of all axes. "hard" drops the steps already sent to the micro-controllers.
+The motors then stop within milliseconds but may lose steps, therefore X, Y
+and Z must be homed again afterwards. Both modes cancel the virtual_sdcard
+print and drop the remaining commands of running macros.
+
+Steps that have been generated can not be braked. This is the main part of the
+reaction time in "ramp" mode, 0.45 to 0.7 seconds by default. A program may
+shorten it with [SET_STEP_WINDOW](G-Codes.md#quick_stop).
+
+This module can not be used together with input_shaper.
+
+```
+[quick_stop]
+#brake_accel: 500
+#   Deceleration (in mm/s^2) in "ramp" mode. Moves are never braked
+#   slower than they were planned. Moves that include an extra axis are
+#   braked with the acceleration of the move. The default is 500.
+#brake_z_accel:
+#   Limit for the Z part of that deceleration (in mm/s^2). The default
+#   is the max_z_accel of the printer section.
+#lift_position:
+#   Z position (without G-Code offsets) to lift to. The default is 0.01
+#   below the position_max of Z. Z is not moved if it is not homed or
+#   already higher.
+#lift_speed:
+#lift_accel:
+#   Speed (in mm/s) and acceleration (in mm/s^2) of the lift. The
+#   default is max_z_velocity and max_z_accel.
+#spindle_off_lift: 5
+#   Switch the spindle off after Z was lifted by this distance (in mm).
+#spindle_pins:
+#   Comma separated list of output_pin and pwm_tool sections to set to
+#   zero at that time. Include an output_pin that disables the spindle:
+#   a pwm_tool may switch late if the program had already queued a later
+#   change of its value. The default is to only run finish_gcode.
+#short_step_window: 0.150, 0.200
+#   Time (in seconds) that steps are generated ahead at least and at
+#   most after "SET_STEP_WINDOW SHORT=1". If the host is delayed for
+#   longer than the first value the micro-controller reports an error
+#   and the machine stops without a reference.
+#finish_gcode:
+#   A list of G-Code commands to execute after the lift. In "hard" mode
+#   the axes are no longer homed at this point. See
+#   docs/Command_Templates.md for G-Code format.
+```
+
 ## Custom heaters and sensors
 
 ### [verify_heater]
