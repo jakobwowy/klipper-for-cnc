@@ -240,6 +240,7 @@ class ToolHead:
         extruder = kinematics.extruder.DummyExtruder(self.printer)
         self.extra_axes = [extruder]
         self.extra_axes_status = {}
+        self.move_checks = []
         self._build_extra_axes_status()
         kin_name = config.get('kinematics')
         try:
@@ -403,6 +404,8 @@ class ToolHead:
         for e_index, ea in enumerate(self.extra_axes):
             if move.axes_d[e_index + 3]:
                 ea.check_move(move, e_index + 3)
+        for check in self.move_checks:
+            check(move)
         self.commanded_pos[:] = move.end_pos
         want_flush = self.lookahead.add_move(move)
         if want_flush:
@@ -455,6 +458,9 @@ class ToolHead:
         self.extra_axes.pop(ea_index - 3)
         self._build_extra_axes_status()
         self.printer.send_event("toolhead:update_extra_axes")
+    def register_move_check(self, callback):
+        # Called with every move before it is queued; may raise an error
+        self.move_checks.append(callback)
     def get_extra_axes(self):
         return [None, None, None] + self.extra_axes
     def get_extra_axis_index(self, ea):
@@ -498,6 +504,8 @@ class ToolHead:
         move = Move(self, self.commanded_pos, newpos, speed)
         if move.move_d:
             self.kin.check_move(move)
+            for check in self.move_checks:
+                check(move)
         # Make sure stepper movement doesn't start before nominal start time
         kin_flush_delay = self.motion_queuing.get_kin_flush_delay()
         self.dwell(kin_flush_delay)

@@ -1,0 +1,11 @@
+# The shoe may not go up while Z is low.
+DICTIONARY atmega2560.dict
+CONFIG axis_gap_limit.cfg
+SHOULD_FAIL
+
+G28 X Y Z
+G1 Z60 F600
+G28 D
+G1 D40 F600
+G1 Z0
+G1 D51

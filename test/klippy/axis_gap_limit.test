@@ -1,0 +1,14 @@
+# Moves within the gap limit, and moves that open the gap again.
+DICTIONARY atmega2560.dict
+CONFIG axis_gap_limit.cfg
+
+G28 X Y Z
+G1 Z60 F600
+G28 D
+G1 Z33 F600
+G1 D40 F600
+G1 Z0
+G1 D50
+G1 D30 Z5
+G1 Z60
+G1 D83

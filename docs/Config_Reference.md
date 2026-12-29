@@ -2874,6 +2874,33 @@ printer kinematics.
 #   `MANUAL_STEPPER ... GCODE_AXIS=` command.
 ```
 
+### [axis_gap_limit]
+
+Limit the gap between an extra G-Code axis and X, Y or Z when the two can
+collide (one may define any number of sections with an "axis_gap_limit"
+prefix). A typical case is a motorized dust shoe that hangs on the gantry
+below the spindle clamp: with the shoe up, Z must not go all the way down.
+
+A move that would exceed the limit is refused with an error before it is
+queued. This covers G-Code moves and XYZ probing moves. Moves that make the
+gap smaller are always allowed. An axis that has not been homed counts as
+being in the worst position. If the extra axis homes in positive direction,
+the lower axis must be homed first and be high enough. FORCE_MOVE is not
+checked.
+
+```
+[axis_gap_limit my_dust_shoe]
+upper_axis:
+#   G-Code letter of the extra axis (see gcode_axis in manual_stepper).
+#   This parameter must be provided.
+#lower_axis: Z
+#   X, Y or Z. The default is Z.
+max_gap:
+#   Largest allowed value (in mm) of the upper axis position minus the
+#   lower axis position, both without G-Code offsets. This parameter
+#   must be provided.
+```
+
 ## Custom heaters and sensors
 
 ### [verify_heater]

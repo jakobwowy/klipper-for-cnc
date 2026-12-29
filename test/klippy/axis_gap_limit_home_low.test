@@ -1,0 +1,8 @@
+# Homing the shoe upwards is refused while Z is low.
+DICTIONARY atmega2560.dict
+CONFIG axis_gap_limit.cfg
+SHOULD_FAIL
+
+G28 X Y Z
+G1 Z10 F600
+G28 D

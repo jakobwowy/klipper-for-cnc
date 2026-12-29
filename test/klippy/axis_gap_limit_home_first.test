@@ -1,0 +1,6 @@
+# Z has to be homed before the shoe.
+DICTIONARY atmega2560.dict
+CONFIG axis_gap_limit.cfg
+SHOULD_FAIL
+
+G28 D

@@ -1,0 +1,8 @@
+# A shoe without reference counts as fully up.
+DICTIONARY atmega2560.dict
+CONFIG axis_gap_limit.cfg
+SHOULD_FAIL
+
+G28 X Y Z
+G1 Z60 F600
+G1 Z20
