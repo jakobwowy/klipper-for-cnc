@@ -302,6 +302,14 @@ is always available):
    to wait for the gcode to be triggered.
    (as set by [SET_IDLE_TIMEOUT](G-Codes.md#set_idle_timeout))
 
+## keepout_zone
+
+The following information is available in
+[keepout_zone some_name](Config_Reference.md#keepout_zone) objects:
+- `enabled`: Returns False while the zone is open (see SET_KEEPOUT_ZONE).
+- `axis`, `x_min`, `x_max`, `y_min`, `y_max`, `clear_position`: The
+  values of the config section.
+
 ## led
 
 The following information is available for each `[led led_name]`,

@@ -904,6 +904,17 @@ together with any of SHAPER_TYPE_X, SHAPER_TYPE_Y, and SHAPER_TYPE_Z
 parameters. See [config reference](Config_Reference.md#input_shaper)
 for more details on each of these parameters.
 
+### [keepout_zone]
+
+The following command is available when a
+[keepout_zone config section](Config_Reference.md#keepout_zone) is enabled.
+
+#### SET_KEEPOUT_ZONE
+`SET_KEEPOUT_ZONE ZONE=<config_name> ENABLE=[0|1]`: Opens (0) or closes (1)
+a zone. An open zone does not check any move. It is meant for the macro that
+has to work inside the zone. Every G-Code error closes the zone again, and
+so does a restart.
+
 ### [led]
 
 The following command is available when any of the

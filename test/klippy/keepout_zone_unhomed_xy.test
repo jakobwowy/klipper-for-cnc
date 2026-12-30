@@ -1,0 +1,7 @@
+# X and Y not homed: they may stand above the zone, Z stays up.
+DICTIONARY atmega2560.dict
+CONFIG keepout_zone.cfg
+SHOULD_FAIL
+
+G28 Z
+G1 Z100 F600
