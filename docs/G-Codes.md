@@ -912,8 +912,9 @@ The following command is available when a
 #### SET_KEEPOUT_ZONE
 `SET_KEEPOUT_ZONE ZONE=<config_name> ENABLE=[0|1]`: Opens (0) or closes (1)
 a zone. An open zone does not check any move. It is meant for the macro that
-has to work inside the zone. Every G-Code error closes the zone again, and
-so does a restart.
+has to work inside the zone: at the latest, the zone closes when the
+outermost running macro (or script) ends, also after an error or an abort.
+Entered alone in a console, the command therefore has no lasting effect.
 
 ### [led]
 

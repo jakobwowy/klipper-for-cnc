@@ -31,10 +31,9 @@ class KeepoutZone:
                                             self._handle_home_begin)
         self.printer.register_event_handler("homing:home_rails_end",
                                             self._handle_home_end)
-        # A macro that opened the zone and failed never closes it itself
         self.printer.register_event_handler("gcode:command_error",
                                             self._handle_command_error)
-        gcode = self.printer.lookup_object('gcode')
+        self.gcode = gcode = self.printer.lookup_object('gcode')
         gcode.register_mux_command("SET_KEEPOUT_ZONE", "ZONE", self.name,
                                    self.cmd_SET_KEEPOUT_ZONE,
                                    desc=self.cmd_SET_KEEPOUT_ZONE_help)
@@ -109,9 +108,17 @@ class KeepoutZone:
             raise self.printer.command_error(
                 "%s (%s %.1f, needs %.1f)" % (self.message, self.axis, lowest,
                                               self.clear_position))
+    def _close_after_script(self, eventtime):
+        # The mutex is free once the outermost script has ended, no matter
+        # how: a macro that failed or was aborted never closes the zone itself
+        with self.gcode.get_mutex():
+            self.enabled = True
     cmd_SET_KEEPOUT_ZONE_help = "Open or close a keepout zone"
     def cmd_SET_KEEPOUT_ZONE(self, gcmd):
         self.enabled = bool(gcmd.get_int('ENABLE', minval=0, maxval=1))
+        if not self.enabled:
+            reactor = self.printer.get_reactor()
+            reactor.register_callback(self._close_after_script)
     def get_status(self, eventtime):
         (x_min, x_max), (y_min, y_max) = self.box
         return {'enabled': self.enabled, 'axis': self.axis,
