@@ -37,17 +37,17 @@ def _move_pos(move, dist):
     return [p + r * dist for p, r in zip(move.start_pos, move.axes_r)]
 
 # Return the position at print_time.  'planned' is a time ordered list of
-# (start_time, move) and default_pos is the position without any motion.
+# (start_time, move) and default_pos is the position without any motion.  A
+# finished move says nothing about the position, as the coordinates may have
+# been set anew since (eg, by homing).
 def position_at(planned, print_time, default_pos):
-    pos = list(default_pos)
     for start_time, move in planned:
         if start_time > print_time:
             return list(move.start_pos)
-        dist, v = _state_in_move(move, print_time - start_time)
-        pos = _move_pos(move, dist)
-        if print_time <= _move_end_time(start_time, move):
-            break
-    return pos
+        if print_time < _move_end_time(start_time, move):
+            dist, v = _state_in_move(move, print_time - start_time)
+            return _move_pos(move, dist)
+    return list(default_pos)
 
 # A stretch of constant deceleration, in the form process_move() expects
 class BrakeSegment:

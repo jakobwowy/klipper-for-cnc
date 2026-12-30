@@ -122,6 +122,10 @@ class PlanBrakeTest(unittest.TestCase):
                          (0., []))
         self.assertEqual(quick_stop.position_at(planned, 5., (9., 9., 9.)),
                          [1., 2., 3.])
+        # Finished moves do not count: homing may have set a new position
+        self.assertEqual(
+            quick_stop.position_at(planned, end_time + 1., (9., 9., 9.)),
+            [9., 9., 9.])
         self.assertEqual(
             quick_stop.plan_brake(planned, end_time + 1., lambda m: 500.),
             (0., []))
