@@ -35,7 +35,7 @@ SET_PROBE_G38 PROBE_NAME=right
 G38.3 Y90 F1500
 QUERY_PROBE
 SET_PROBE_G38 PROBE_NAME=left
-G38.4 Z10 F1500
+G38.4 Z5 F1500
 G38.5 Y40 F1500
 
 # Confirm the machine still moves normally after probing.
