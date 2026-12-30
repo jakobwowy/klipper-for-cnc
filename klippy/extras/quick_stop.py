@@ -9,6 +9,8 @@ import chelper, mcu
 # How long finished moves are kept to look up the position at the request
 HISTORY_TIME = 2.
 TIME_EPSILON = 1e-6
+# Z counts as lifted when less than this is missing
+MIN_LIFT = .001
 
 
 ######################################################################
@@ -273,7 +275,9 @@ class QuickStop:
         top = self.lift_position
         if top is None:
             top = kin_status['axis_maximum'][2] - .01
-        if 'z' not in kin_status['homed_axes'] or top <= z:
+        # The toolhead ignores a distance that is only a rounding error
+        if ('z' not in kin_status['homed_axes']
+            or top - z < MIN_LIFT):
             self._spindle_off(th.print_time)
             return
         old_limits = th.max_accel, kin.max_z_accel, kin.max_z_velocity
@@ -285,7 +289,7 @@ class QuickStop:
                 kin.max_z_velocity = self.lift_speed
             pos = list(th.commanded_pos)
             pos[2] = min(top, z + self.spindle_off_lift)
-            if pos[2] > z:
+            if pos[2] - z >= MIN_LIFT:
                 th.move(pos, kin.max_z_velocity)
                 th.lookahead.get_last().timing_callbacks.append(
                     self._spindle_off)

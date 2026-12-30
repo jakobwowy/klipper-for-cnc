@@ -133,6 +133,49 @@ class PlanBrakeTest(unittest.TestCase):
                          [9., 9., 9.])
 
 
+class LiftTest(unittest.TestCase):
+    def lift(self, z, off_lift=5.):
+        # Returns the queued Z targets and at which one the spindle goes off
+        targets = []
+        off = []
+        class Lookahead:
+            timing_callbacks = property(lambda self: self)
+            def get_last(self):
+                return self if targets else None
+            def append(self, cb):
+                off.append(targets[-1])
+        class Kin:
+            max_z_accel = max_z_velocity = 10.
+            def get_status(self, eventtime):
+                return {'homed_axes': 'xyz', 'axis_maximum': (0., 0., 75.)}
+        class Toolhead:
+            max_accel = print_time = 10.
+            lookahead = Lookahead()
+            commanded_pos = [1., 2., z]
+            def get_kinematics(self):
+                return kin
+            def move(self, pos, speed):
+                if abs(pos[2] - self.commanded_pos[2]) >= .000000001:
+                    targets.append(pos[2])
+                self.commanded_pos = list(pos)
+        kin = Kin()
+        qs = quick_stop.QuickStop.__new__(quick_stop.QuickStop)
+        qs.toolhead = Toolhead()
+        qs.reactor = StubReactor()
+        qs.lift_position = qs.lift_accel = qs.lift_speed = None
+        qs.spindle_off_lift = off_lift
+        qs._spindle_off = lambda print_time: off.append('now')
+        qs._queue_lift()
+        return targets, off
+    def test_lift(self):
+        self.assertEqual(self.lift(50.), ([55., 74.99], [55.]))
+        self.assertEqual(self.lift(73.), ([74.99], [74.99]))
+        self.assertEqual(self.lift(50., off_lift=0.), ([74.99], ['now']))
+    def test_already_up(self):
+        for z in (75., 74.99, 74.99 - 1.3e-14, 74.99 - 1e-7):
+            self.assertEqual(self.lift(z), ([], ['now']))
+
+
 class StubMutex:
     def __enter__(self):
         pass
