@@ -1,0 +1,7 @@
+# X and Y may not home across the zone while the shoe is not homed.
+DICTIONARY atmega2560.dict
+CONFIG keepout_zone.cfg
+SHOULD_FAIL
+
+G28 Z
+G28 X Y

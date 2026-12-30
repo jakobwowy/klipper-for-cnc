@@ -2971,6 +2971,38 @@ This module can not be used together with input_shaper.
 #   docs/Command_Templates.md for G-Code format.
 ```
 
+### [keepout_zone]
+
+Area in X/Y that an axis may only enter while it is raised (one may define
+any number of sections with a "keepout_zone" prefix). A typical case is a
+tool changer on the table of a milling machine: Z must be all the way up
+above it, except during the tool change.
+
+A move is refused with an error before it is queued if any part of its path
+lies above the zone while the axis is below `clear_position`. This covers
+G-Code moves, XYZ probing moves and homing of X and Y. Raising the axis is
+always allowed. An axis that has not been homed counts as low, X or Y that
+has not been homed counts as being above the zone. FORCE_MOVE is not
+checked. See SET_KEEPOUT_ZONE to open the zone for a macro.
+
+```
+[keepout_zone my_tool_changer]
+#axis: Z
+#   Z or the G-Code letter of an extra axis (see gcode_axis in
+#   manual_stepper). The default is Z.
+x_min:
+x_max:
+y_min:
+y_max:
+#   Area in machine coordinates (without G-Code offsets), measured at the
+#   position of the toolhead. These parameters must be provided.
+clear_position:
+#   Lowest position (in mm, without G-Code offsets) of the axis above the
+#   zone. This parameter must be provided.
+#message:
+#   Text of the error, followed by the position of the axis.
+```
+
 ## Custom heaters and sensors
 
 ### [verify_heater]

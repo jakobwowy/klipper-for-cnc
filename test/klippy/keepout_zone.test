@@ -1,0 +1,30 @@
+# Allowed moves: raised above the zone, low around it, opened for a tool change.
+DICTIONARY atmega2560.dict
+CONFIG keepout_zone.cfg
+
+G28 Z
+G28 D
+G28 X Y
+; raised: across and above the zone, homing Z and the shoe above it
+G1 X75 Y75 F6000
+G28 Z
+G28 D
+G1 X200 Y200
+; low everywhere else, also right next to the zone
+G1 Z10 D0 F600
+G1 X150 Y20 F6000
+G1 X0 Y20
+G1 Y200
+; back up while the move is still outside
+G1 Z199 D82 F600
+G1 X75 Y75 F6000
+; opened: down and up again
+SET_KEEPOUT_ZONE ZONE=changer_z ENABLE=0
+SET_KEEPOUT_ZONE ZONE=changer_shoe ENABLE=0
+G1 Z5 D20 F600
+; closed while low: only up, then out
+SET_KEEPOUT_ZONE ZONE=changer_z ENABLE=1
+SET_KEEPOUT_ZONE ZONE=changer_shoe ENABLE=1
+G1 Z200
+G1 D83
+G1 X200 F6000

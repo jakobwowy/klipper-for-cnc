@@ -1,0 +1,13 @@
+# Low above the zone: leaving sideways is refused, up comes first.
+DICTIONARY atmega2560.dict
+CONFIG keepout_zone.cfg
+SHOULD_FAIL
+
+G28 Z
+G28 D
+G28 X Y
+G1 X75 Y75 F6000
+SET_KEEPOUT_ZONE ZONE=changer_z ENABLE=0
+G1 Z20 F600
+SET_KEEPOUT_ZONE ZONE=changer_z ENABLE=1
+G1 X200 F6000

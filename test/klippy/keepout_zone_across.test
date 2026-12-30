@@ -1,0 +1,11 @@
+# The target is outside, but the way leads across the zone.
+DICTIONARY atmega2560.dict
+CONFIG keepout_zone.cfg
+SHOULD_FAIL
+
+G28 Z
+G28 D
+G28 X Y
+G1 X20 Y75 F6000
+G1 Z100 F600
+G1 X180 F6000
