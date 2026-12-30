@@ -910,11 +910,16 @@ The following command is available when a
 [keepout_zone config section](Config_Reference.md#keepout_zone) is enabled.
 
 #### SET_KEEPOUT_ZONE
-`SET_KEEPOUT_ZONE ZONE=<config_name> ENABLE=[0|1]`: Opens (0) or closes (1)
+`SET_KEEPOUT_ZONE ZONE=<config_name> [ENABLE=[0|1]] [LOCK=[0|1]]`: Opens (0) or closes (1)
 a zone. An open zone does not check any move. It is meant for the macro that
 has to work inside the zone: at the latest, the zone closes when the
 outermost running macro (or script) ends, also after an error or an abort.
-Entered alone in a console, the command therefore has no lasting effect.
+Entered alone in a console, ENABLE=0 therefore has no lasting effect.
+
+LOCK=1 locks the zone until LOCK=0: no move may enter or cross it even with
+the axis raised, for example while a tool longer than the free height is in
+the spindle. A toolhead that already stands inside may leave with the axis
+raised. X and Y may still home.
 
 ### [led]
 

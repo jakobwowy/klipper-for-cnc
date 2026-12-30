@@ -307,6 +307,7 @@ is always available):
 The following information is available in
 [keepout_zone some_name](Config_Reference.md#keepout_zone) objects:
 - `enabled`: Returns False while the zone is open (see SET_KEEPOUT_ZONE).
+- `locked`: Returns True while no move may enter the zone at all.
 - `axis`, `x_min`, `x_max`, `y_min`, `y_max`, `clear_position`: The
   values of the config section.
 

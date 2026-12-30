@@ -1,0 +1,20 @@
+# Locked: around it, homing, and out of it. Unlocked it is a normal zone.
+DICTIONARY atmega2560.dict
+CONFIG keepout_zone.cfg
+
+SET_KEEPOUT_ZONE ZONE=changer_z LOCK=1
+G28 Z
+G28 D
+G28 X Y
+G1 X200 Y20 F6000
+G1 Y75
+G1 Y200
+G1 X75
+G28 Y
+SET_KEEPOUT_ZONE ZONE=changer_z LOCK=0
+G1 X75 Y75
+; a locked zone may be left with Z up
+SET_KEEPOUT_ZONE ZONE=changer_z LOCK=1
+G1 X200
+SET_KEEPOUT_ZONE ZONE=changer_z LOCK=0
+G1 X75

@@ -2931,6 +2931,12 @@ clear_position:
 #   zone. This parameter must be provided.
 #message:
 #   Text of the error, followed by the position of the axis.
+#locked: False
+#   Whether the zone is locked at startup. A locked zone may not be
+#   entered at all, no matter how high the axis is (see
+#   SET_KEEPOUT_ZONE). The default is False.
+#locked_message:
+#   Text of the error while the zone is locked.
 ```
 
 ## Custom heaters and sensors

@@ -22,8 +22,12 @@ class KeepoutZone:
         self.clear_position = config.getfloat('clear_position')
         self.message = config.get(
             'message', "%s must be raised in zone %s" % (self.axis, self.name))
+        # Locked: no way in at all, no matter how high the axis is
+        self.locked = config.getboolean('locked', False)
+        self.locked_message = config.get(
+            'locked_message', "Zone %s is locked" % (self.name,))
         self.enabled = True
-        self.homing = False
+        self.homing = self.homing_xy = False
         self.toolhead = None
         self.printer.register_event_handler("klippy:connect",
                                             self._handle_connect)
@@ -42,16 +46,18 @@ class KeepoutZone:
         self.toolhead.register_move_check(self._check_move)
     def _handle_command_error(self):
         self.enabled = True
-        self.homing = False
+        self.homing = self.homing_xy = False
     # The axis itself backs off its endstop a little while it homes
     def _handle_home_begin(self, homing_state, rails):
+        axes = homing_state.get_axes()
+        self.homing_xy = 0 in axes or 1 in axes
         if self.axis == 'Z':
-            self.homing = 2 in homing_state.get_axes()
+            self.homing = 2 in axes
         else:
             index, ea = self._find_extra_axis()
             self.homing = ea is not None and getattr(ea, 'rail', None) in rails
     def _handle_home_end(self, homing_state, rails):
-        self.homing = False
+        self.homing = self.homing_xy = False
     def _find_extra_axis(self):
         # The extra axis registers itself in its own connect handler
         for index, ea in enumerate(self.toolhead.get_extra_axes()):
@@ -79,6 +85,18 @@ class KeepoutZone:
         if first >= last:
             return None
         return first, last
+    def _is_inside(self, pos):
+        return all(low < pos[i] < high
+                   for i, (low, high) in enumerate(self.box))
+    def _is_locked_for(self, move, homed_axes):
+        if not self.locked or self.homing_xy:
+            return False
+        if 'x' not in homed_axes or 'y' not in homed_axes:
+            # The position is not known, only homing gets the machine out
+            return False
+        # Whoever stands inside may still leave (raised, checked below)
+        return (not self._is_inside(move.start_pos)
+                or self._is_inside(move.end_pos))
     def _check_move(self, move):
         if not self.enabled:
             return
@@ -95,6 +113,8 @@ class KeepoutZone:
         overlap = self._find_overlap(move, homed_axes)
         if overlap is None:
             return
+        if self._is_locked_for(move, homed_axes):
+            raise self.printer.command_error(self.locked_message)
         if ea is None:
             is_homed = 'z' in homed_axes
         else:
@@ -113,15 +133,21 @@ class KeepoutZone:
         # how: a macro that failed or was aborted never closes the zone itself
         with self.gcode.get_mutex():
             self.enabled = True
-    cmd_SET_KEEPOUT_ZONE_help = "Open or close a keepout zone"
+    cmd_SET_KEEPOUT_ZONE_help = "Open, close or lock a keepout zone"
     def cmd_SET_KEEPOUT_ZONE(self, gcmd):
+        lock = gcmd.get_int('LOCK', None, minval=0, maxval=1)
+        if lock is not None:
+            self.locked = bool(lock)
+            if gcmd.get('ENABLE', None) is None:
+                return
         self.enabled = bool(gcmd.get_int('ENABLE', minval=0, maxval=1))
         if not self.enabled:
             reactor = self.printer.get_reactor()
             reactor.register_callback(self._close_after_script)
     def get_status(self, eventtime):
         (x_min, x_max), (y_min, y_max) = self.box
-        return {'enabled': self.enabled, 'axis': self.axis,
+        return {'enabled': self.enabled, 'locked': self.locked,
+                'axis': self.axis,
                 'x_min': x_min, 'x_max': x_max,
                 'y_min': y_min, 'y_max': y_max,
                 'clear_position': self.clear_position}
