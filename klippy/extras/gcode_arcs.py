@@ -13,6 +13,9 @@ import math
 # supports XY, XZ & YZ planes with remaining axis as helical
 # extra axes (A/B/C/...) travel linearly alongside the arc
 
+# Distance (in mm) below which start and end of an arc are the same point
+SAME_POSITION = .000001
+
 # Enum
 ARC_PLANE_X_Y = 0
 ARC_PLANE_X_Z = 1
@@ -129,12 +132,16 @@ class ArcSupport:
         if clockwise:
             angular_travel -= 2. * math.pi
 
-        if (angular_travel == 0.
-            and currentPos[alpha_axis] == targetPos[alpha_axis]
-            and currentPos[beta_axis] == targetPos[beta_axis]):
-            # Make a circle if the angular rotation is 0 and the
-            # target is current position
+        if (math.fabs(currentPos[alpha_axis] - targetPos[alpha_axis])
+            < SAME_POSITION
+            and math.fabs(currentPos[beta_axis] - targetPos[beta_axis])
+            < SAME_POSITION):
+            # Make a full circle if the target is the current position. The
+            # two differ by a rounding error if a g-code offset is active,
+            # which would result in an angle of about zero.
             angular_travel = 2. * math.pi
+            if clockwise:
+                angular_travel = -angular_travel
 
         # Determine number of segments
         linear_travel = targetPos[helical_axis] - currentPos[helical_axis]
