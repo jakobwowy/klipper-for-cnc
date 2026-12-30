@@ -57,6 +57,9 @@ class PauseResume:
                 self.sd_paused = False
                 self.gcode.respond_info("action:paused")
             self.pause_command_sent = True
+    def note_sd_paused(self):
+        # The program from the virtual sdcard was paused by other means
+        self.sd_paused = self.pause_command_sent = self.is_paused = True
     cmd_PAUSE_help = ("Pauses the current print")
     def cmd_PAUSE(self, gcmd):
         if self.is_paused:
@@ -88,6 +91,8 @@ class PauseResume:
         "Clears the current paused state without resuming the print")
     def cmd_CLEAR_PAUSE(self, gcmd):
         self.is_paused = self.pause_command_sent = False
+    def clear_pause(self):
+        self.is_paused = self.pause_command_sent = self.sd_paused = False
     cmd_CANCEL_PRINT_help = ("Cancel the current print")
     def cmd_CANCEL_PRINT(self, gcmd):
         if self.is_sd_active() or self.sd_paused:

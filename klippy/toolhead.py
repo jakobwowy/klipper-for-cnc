@@ -242,6 +242,7 @@ class ToolHead:
         self.extra_axes_status = {}
         self.move_checks = []
         self.queued_move_callbacks = []
+        self.move_capture = None
         self._build_extra_axes_status()
         kin_name = config.get('kinematics')
         try:
@@ -399,6 +400,8 @@ class ToolHead:
         if last_move is not None:
             last_move.limit_next_junction_speed(speed)
     def move(self, newpos, speed):
+        if self.move_capture is not None and self.move_capture(newpos, speed):
+            return
         move = Move(self, self.commanded_pos, newpos, speed)
         if not move.move_d:
             return
@@ -464,6 +467,10 @@ class ToolHead:
     def register_move_check(self, callback):
         # Called with every move before it is queued; may raise an error
         self.move_checks.append(callback)
+    def set_move_capture(self, callback):
+        # Called with the arguments of every move().  The move is not made if
+        # the callback returns true.  Use None to remove it.
+        self.move_capture = callback
     def register_queued_move_callback(self, callback):
         # Called as callback(print_time, move) once a move has its final timing
         self.queued_move_callbacks.append(callback)

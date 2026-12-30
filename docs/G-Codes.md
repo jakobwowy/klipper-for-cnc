@@ -1578,7 +1578,15 @@ The stop itself is requested through the
 (see short_step_window) so that a quick stop takes effect earlier. This leaves
 less reserve if the host is delayed. The normal window is restored with
 SHORT=0, after a quick stop and when another file is loaded, but not at the end
-of a file. Use this for test cuts that are likely to be stopped.
+of a file. The window is kept while the program is only paused. Use this for
+test cuts that are likely to be stopped.
+
+#### QUICK_STOP_CONTINUE
+`QUICK_STOP_CONTINUE`: Make the moves that a quick stop left out (see `resume`
+in the config section). The toolhead must be at resume_position, moved by the
+change of the G-Code offsets since the stop. Afterwards the G-Code state is
+that of the last line that was read from the file and the original RESUME
+command can go on with the next line.
 
 ### [respond]
 

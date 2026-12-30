@@ -2912,8 +2912,14 @@ it needs a working host and keeps moving Z.
 There are two modes. "ramp" brakes on the planned path and keeps the reference
 of all axes. "hard" drops the steps already sent to the micro-controllers.
 The motors then stop within milliseconds but may lose steps, therefore X, Y
-and Z must be homed again afterwards. Both modes cancel the virtual_sdcard
-print and drop the remaining commands of running macros.
+and Z must be homed again afterwards. Both modes drop the remaining commands
+of running macros and cancel the virtual_sdcard print, unless `resume` is
+enabled.
+
+With `resume` the "ramp" mode pauses the print where that is possible and
+keeps the moves it left out. It is possible while the file executes G0 to G3,
+G4 or M400, but not within a macro and not if the program has already switched
+one of the spindle_pins for a time after the stop.
 
 Steps that have been generated can not be braked. This is the main part of the
 reaction time in "ramp" mode, 0.45 to 0.7 seconds by default. A program may
@@ -2950,6 +2956,15 @@ This module can not be used together with input_shaper.
 #   most after "SET_STEP_WINDOW SHORT=1". If the host is delayed for
 #   longer than the first value the micro-controller reports an error
 #   and the machine stops without a reference.
+#resume: False
+#   Pause the print in "ramp" mode instead of cancelling it. The RESUME
+#   macro must then return to resume_position (see the status
+#   reference), switch the spindle on and run QUICK_STOP_CONTINUE before
+#   the original RESUME command. finish_gcode has to store what that
+#   macro needs. This requires the pause_resume section.
+#pause_state_name: PAUSE_state
+#   Name of the g-code state that the PAUSE macro saves as its first
+#   step. It is needed if a quick stop interrupts a PAUSE macro.
 #finish_gcode:
 #   A list of G-Code commands to execute after the lift. In "hard" mode
 #   the axes are no longer homed at this point. See

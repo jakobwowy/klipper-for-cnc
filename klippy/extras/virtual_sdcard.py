@@ -27,6 +27,7 @@ class VirtualSD:
         self.reactor = self.printer.get_reactor()
         self.must_pause_work = self.cmd_from_sd = False
         self.next_file_position = 0
+        self.current_line = ""
         self.work_timer = None
         # Error handling
         gcode_macro = self.printer.load_object(config, 'gcode_macro')
@@ -234,6 +235,9 @@ class VirtualSD:
         return self.next_file_position
     def set_file_position(self, pos):
         self.next_file_position = pos
+    def get_current_line(self):
+        # The line being executed while is_cmd_from_sd()
+        return self.current_line
     def is_cmd_from_sd(self):
         return self.cmd_from_sd
     # Background work timer
@@ -278,7 +282,7 @@ class VirtualSD:
                 continue
             # Dispatch command
             self.cmd_from_sd = True
-            line = lines.pop()
+            self.current_line = line = lines.pop()
             if sys.version_info.major >= 3:
                 next_file_position = self.file_position + len(line.encode()) + 1
             else:

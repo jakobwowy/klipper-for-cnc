@@ -155,7 +155,8 @@ stops the running program on its path, lifts Z and switches the spindle off.
 It does not wait for the running G-Code command. For example:
 `{"id": 123, "method": "quick_stop/ramp"}`
 might return:
-`{"id": 123, "result": {"result": "stopping", "velocity": 33.3,
+`{"id": 123, "result": {"result": "stopping", "program": "paused",
+"velocity": 33.3,
 "step_window": 0.170, "stop_time": 0.237, "lift_time": 2.1,
 "request_position": [321.4, 900.0, 50.0],
 "stop_position": [328.2, 900.0, 50.0]}}`
@@ -165,6 +166,10 @@ offsets. Other values of "result" are "idle" (nothing was running, nothing is
 done), "active" (a quick stop is already in progress) and "after_probe" (a
 homing or probing move is running: it ends as usual, the commands after it are
 dropped and Z is not lifted).
+
+The value of "program" is "ended", "paused" (the program can go on, see
+[QUICK_STOP_CONTINUE](G-Codes.md#quick_stop_continue)) or "still_paused" (it
+was paused before and something else was stopped).
 
 ### quick_stop/hard
 

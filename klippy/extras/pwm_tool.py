@@ -3,6 +3,7 @@
 # Copyright (C) 2017-2025  Kevin O'Connor <kevin@koconnor.net>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
+import collections
 import chelper
 
 class error(Exception):
@@ -148,6 +149,7 @@ class PrinterOutputPin:
         self.mcu_pin.setup_cycle_time(cycle_time, hardware_pwm)
         self.scale = config.getfloat('scale', 1., above=0.)
         self.last_print_time = 0.
+        self.change_times = collections.deque(maxlen=64)
         # Support mcu checking for maximum duration
         max_mcu_duration = config.getfloat('maximum_mcu_duration', 0.,
                                            minval=0.500, maxval=max_duration)
@@ -173,6 +175,9 @@ class PrinterOutputPin:
         self.mcu_pin.set_pwm(print_time, value)
         self.last_value = value
         self.last_print_time = print_time
+        self.change_times.append(print_time)
+    def has_change_in(self, start_time, end_time):
+        return any([start_time < t <= end_time for t in self.change_times])
     def set_value_at(self, print_time, value):
         self._set_pin(print_time, value / self.scale)
     cmd_SET_PIN_help = "Set the value of an output pin"

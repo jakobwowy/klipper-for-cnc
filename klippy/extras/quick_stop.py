@@ -3,7 +3,7 @@
 # Copyright (C) 2026  Jakob Wowy
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import collections, logging, math
+import collections, logging, math, re
 import chelper, mcu
 
 # How long finished moves are kept to look up the position at the request
@@ -11,6 +11,8 @@ HISTORY_TIME = 2.
 TIME_EPSILON = 1e-6
 # Z counts as lifted when less than this is missing
 MIN_LIFT = .001
+# Permitted distance to the place at which a program goes on
+RESUME_TOLERANCE = .05
 
 
 ######################################################################
@@ -55,6 +57,8 @@ def position_at(planned, print_time, default_pos):
 class BrakeSegment:
     accel_t = cruise_t = 0.
     def __init__(self, move, start_dist, start_v, accel, dist, decel_t):
+        self.move = move
+        self.end_dist = start_dist + dist
         self.is_kinematic_move = move.is_kinematic_move
         self.axes_r = move.axes_r
         self.start_pos = _move_pos(move, start_dist)
@@ -95,6 +99,34 @@ def plan_brake(planned, print_time, calc_accel):
         v = end_v
     return start_v or 0., segments
 
+# A move to be made later.  The limits are those that were valid when the
+# program asked for it.
+class PendingMove:
+    def __init__(self, end_pos, speed, accel, junction_deviation):
+        self.end_pos = list(end_pos)
+        self.speed = speed
+        self.accel = accel
+        self.junction_deviation = junction_deviation
+
+# Return the motion that is missing after a stop by plan_brake() as a list of
+# (start_pos, move).  The first start_pos is where the stop ended.
+def rest_of_plan(planned, print_time, segments):
+    if segments:
+        stop_move, dist = segments[-1].move, segments[-1].end_dist
+        idx = [m for t, m in planned].index(stop_move)
+    else:
+        unfinished = [i for i, p in enumerate(planned)
+                      if _move_end_time(*p) > print_time]
+        if not unfinished:
+            return []
+        idx = unfinished[0]
+        start_time, stop_move = planned[idx]
+        dist, v = _state_in_move(stop_move, print_time - start_time)
+    rest = [(m.start_pos, m) for t, m in planned[idx+1:]]
+    if stop_move.move_d - dist > TIME_EPSILON:
+        rest.insert(0, (_move_pos(stop_move, dist), stop_move))
+    return rest
+
 
 ######################################################################
 # Request handling
@@ -121,6 +153,8 @@ class QuickStop:
         if not .110 <= self.short_window[0] < self.short_window[1] <= .700:
             raise config.error("Invalid short_step_window in section '%s'"
                                % (config.get_name(),))
+        self.can_resume = config.getboolean('resume', False)
+        self.pause_state_name = config.get('pause_state_name', 'PAUSE_state')
         gcode_macro = self.printer.load_object(config, 'gcode_macro')
         self.finish_gcode = gcode_macro.load_template(
             config, 'finish_gcode', '')
@@ -130,7 +164,13 @@ class QuickStop:
         self.planned = collections.deque()
         self.is_active = self.is_own_move = False
         self.last = {'mode': None, 'request_position': None,
-                     'stop_position': None}
+                     'stop_position': None, 'program': None,
+                     'during_pause': False, 'resume_position': None}
+        # Going on after a ramp: the moves that are missing, the file they
+        # belong to and the g-code state after them
+        self.rest = None
+        self.captured = []
+        self.is_replay = False
         # Used to discard steps already in the micro-controllers
         ffi_main, ffi_lib = chelper.get_ffi()
         self.trdispatch = ffi_main.gc(ffi_lib.trdispatch_alloc(), ffi_lib.free)
@@ -149,6 +189,9 @@ class QuickStop:
         webhooks.register_endpoint('quick_stop/hard', self._handle_hard)
         self.gcode.register_command('SET_STEP_WINDOW', self.cmd_SET_STEP_WINDOW,
                                     desc=self.cmd_SET_STEP_WINDOW_help)
+        self.gcode.register_command(
+            'QUICK_STOP_CONTINUE', self.cmd_QUICK_STOP_CONTINUE,
+            desc=self.cmd_QUICK_STOP_CONTINUE_help)
     def _handle_mcu_identify(self):
         kin = self.printer.lookup_object('toolhead').get_kinematics()
         for s in kin.get_steppers():
@@ -174,6 +217,7 @@ class QuickStop:
                 " or pressure_advance")
     def _handle_reset_file(self):
         self.motion_queuing.set_step_gen_window()
+        self.rest = None
     # Tracking of planned moves
     def _note_move(self, print_time, move):
         planned = self.planned
@@ -185,8 +229,121 @@ class QuickStop:
         # A command may queue many moves (eg, G2) - end it as well
         if not self.is_own_move:
             self.gcode.check_abort()
+        move.is_program = self.is_replay or (
+            self._is_cmd_from_sd() and not self._is_pausing())
     def _est_print_time(self):
         return self.toolhead.mcu.estimated_print_time(self.reactor.monotonic())
+    # State of the program
+    def _is_cmd_from_sd(self):
+        sdcard = self.printer.lookup_object('virtual_sdcard', None)
+        return sdcard is not None and sdcard.is_cmd_from_sd()
+    def _is_pausing(self):
+        macro = self.printer.lookup_object('gcode_macro PAUSE', None)
+        return macro is not None and macro.in_script
+    def _get_line_handler(self, line):
+        # Name of the function that executes the line.  It is not the usual
+        # one if a macro replaced the command.
+        m = re.match(r'\s*(?:N\d+\s*)?([A-Z]\d+)(?![0-9.])', line.upper())
+        if m is None:
+            return None
+        handler = self.gcode.gcode_handlers.get(m.group(1))
+        return getattr(handler, '__name__', None)
+    def _is_motion_line(self, line):
+        # A line that only queues moves can be completed without making them
+        return self._get_line_handler(line) in ('cmd_G1', 'cmd_G2', 'cmd_G3')
+    def _is_wait_line(self, line):
+        # A line that only waits can be executed a second time
+        return self._get_line_handler(line) in ('cmd_G4', 'cmd_M400')
+    def _check_program(self):
+        # What becomes of the program: None (it ends), 'line' (goes on after
+        # the line that runs), 'pause' (PAUSE was at work already) or 'kept'
+        # (it is paused and remains so)
+        sdcard = self.printer.lookup_object('virtual_sdcard', None)
+        pause_resume = self.printer.lookup_object('pause_resume', None)
+        if (not self.can_resume or sdcard is None or pause_resume is None
+            or sdcard.current_file is None):
+            return None
+        if self.is_replay:
+            return 'line'
+        if not sdcard.is_active():
+            return 'kept' if pause_resume.sd_paused else None
+        if self._is_pausing():
+            if self.pause_state_name in self._gcode_move().saved_states:
+                return 'pause'
+            return None
+        if sdcard.is_cmd_from_sd():
+            line = sdcard.get_current_line()
+            if self._is_motion_line(line) or self._is_wait_line(line):
+                return 'line'
+            return None
+        if self.gcode.get_mutex().test():
+            # Some other command is running
+            return None
+        return 'line'
+    def _gcode_move(self):
+        return self.printer.lookup_object('gcode_move')
+    def _get_rest(self):
+        # The file may have been closed in the meantime
+        rest = self.rest
+        if rest is not None:
+            sdcard = self.printer.lookup_object('virtual_sdcard')
+            if sdcard.current_file is not rest['file']:
+                self.rest = rest = None
+        return rest
+    def _changes_spindle(self, rest, restart_time, end_time):
+        # The program switched the spindle for a time after the stop
+        return bool([1 for start_pos, m in rest if m.timing_callbacks]
+                    or [1 for pin in self.spindle_pins
+                        if pin.has_change_in(restart_time, end_time)])
+    def _store_rest(self, program, planned, restart_time, segments, end_pos):
+        # Called right after the stop was queued.  Returns the new 'program'.
+        rest = rest_of_plan(planned, restart_time, segments)
+        stopped_in_program = bool(rest) and rest[0][1].is_program
+        end_time = max([restart_time] + [_move_end_time(t, m)
+                                         for t, m in planned if m.is_program])
+        rest = [(s, m) for s, m in rest if m.is_program]
+        if program == 'pause':
+            if rest and self._changes_spindle(rest, restart_time, end_time):
+                return None
+            state = self._gcode_move().saved_states[self.pause_state_name]
+            end_pos = state['last_position']
+        else:
+            if self._changes_spindle(rest, restart_time,
+                                     self.reactor.NEVER):
+                return None
+            state = None
+        start_pos = end_pos
+        if rest:
+            start_pos = rest[0][0]
+        elif stopped_in_program:
+            start_pos = self.toolhead.commanded_pos
+        sdcard = self.printer.lookup_object('virtual_sdcard')
+        self.captured = []
+        file_position = None
+        if sdcard.is_cmd_from_sd():
+            if program == 'pause':
+                # A pause called by the file itself is over
+                file_position = sdcard.get_file_position()
+            elif self._is_wait_line(sdcard.get_current_line()):
+                file_position = sdcard.file_position
+        self.rest = {
+            'file': sdcard.current_file, 'state': state,
+            'start_pos': list(start_pos),
+            'moves': [PendingMove(m.end_pos, math.sqrt(m.max_cruise_v2),
+                                  m.accel if m.is_kinematic_move else None,
+                                  m.junction_deviation)
+                      for s, m in rest],
+            'file_position': file_position}
+        if program == 'line':
+            self.toolhead.set_move_capture(self._capture_move)
+        return program
+    def _capture_move(self, newpos, speed):
+        if self.is_own_move:
+            return False
+        th = self.toolhead
+        self.captured.append(PendingMove(newpos, speed, th.max_accel,
+                                         th.junction_deviation))
+        return True
     # Shared steps of both modes
     def _begin(self, mode):
         # Returns a result if there is nothing to stop
@@ -204,7 +361,8 @@ class QuickStop:
         if sdcard is not None:
             sdcard.must_pause_work = True
         self.last = {'mode': mode, 'request_position': None,
-                     'stop_position': None}
+                     'stop_position': None, 'program': 'ended',
+                     'during_pause': False, 'resume_position': None}
         return None
     def _discard_plan(self):
         # Take over all planned motion.  Returns it and the earliest time at
@@ -300,21 +458,28 @@ class QuickStop:
         finally:
             self.is_own_move = False
             th.max_accel, kin.max_z_accel, kin.max_z_velocity = old_limits
-    def _complete(self, clear_reference):
-        self.printer.lookup_object('gcode_move').reset_last_position()
+    def _complete(self, clear_reference, program=None):
+        if program != 'line':
+            self._gcode_move().reset_last_position()
+        self.last['program'] = {
+            None: 'ended', 'kept': 'still_paused'}.get(program, 'paused')
+        self.last['during_pause'] = program == 'pause'
+        rest = self._get_rest()
+        if program in ('line', 'pause'):
+            self.last['resume_position'] = rest['start_pos'][:3]
         self.reactor.register_callback(
-            lambda eventtime: self._finish(clear_reference))
-    def _finish(self, clear_reference):
+            lambda eventtime: self._finish(clear_reference, program))
+    def _finish(self, clear_reference, program):
         # Runs once the stopped commands have returned
         try:
             with self.gcode.get_mutex():
+                self.toolhead.set_move_capture(None)
                 self.gcode.clear_abort()
-                self.motion_queuing.set_step_gen_window()
-                sdcard = self.printer.lookup_object('virtual_sdcard', None)
-                if sdcard is not None:
-                    sdcard.do_cancel()
+                if (program is None
+                    or program != 'kept' and not self._pause_program()):
+                    self._cancel_program()
                 self.toolhead.wait_moves()
-                self.printer.lookup_object('gcode_move').reset_last_position()
+                self._gcode_move().reset_last_position()
                 if clear_reference:
                     self.toolhead.clear_homing_state("xyz")
                 self.gcode.run_script_from_command(self.finish_gcode.render())
@@ -323,12 +488,41 @@ class QuickStop:
             self.gcode.respond_raw("!! quick_stop: %s" % (e,))
         finally:
             self.is_active = False
+    def _cancel_program(self):
+        self.rest = None
+        self.last['program'] = 'ended'
+        self.last['during_pause'] = False
+        self.last['resume_position'] = None
+        self.motion_queuing.set_step_gen_window()
+        sdcard = self.printer.lookup_object('virtual_sdcard', None)
+        if sdcard is not None:
+            sdcard.do_cancel()
+        pause_resume = self.printer.lookup_object('pause_resume', None)
+        if pause_resume is not None:
+            pause_resume.clear_pause()
+    def _pause_program(self):
+        # The line that was running has returned.  Returns false if the
+        # program did not get to a state from which it can go on.
+        sdcard = self.printer.lookup_object('virtual_sdcard')
+        sdcard.do_pause()
+        rest = self._get_rest()
+        if rest is None or sdcard.is_active():
+            return False
+        rest['moves'].extend(self.captured)
+        self.captured = []
+        if rest['state'] is None:
+            rest['state'] = self._gcode_move().get_gcode_state()
+        if rest['file_position'] is not None:
+            sdcard.file_position = rest['file_position']
+        self.printer.lookup_object('pause_resume').note_sd_paused()
+        return True
     def _fail(self):
         # Never leave the machine moving after a stop was requested
         logging.exception("quick_stop")
         self.printer.invoke_shutdown("Internal error in quick_stop")
     # Stop with a ramp, keeps the reference
     def _handle_ramp(self, web_request):
+        program = self._check_program()
         res = self._begin('ramp')
         if res is not None:
             web_request.send(res)
@@ -336,24 +530,32 @@ class QuickStop:
         try:
             if self.motion_queuing.check_drip_timing() is not None:
                 # Homing and probing moves end on their own trigger
-                self._complete(False)
-                web_request.send({'result': 'after_probe'})
+                if program != 'kept':
+                    program = None
+                self._complete(False, program)
+                web_request.send({'result': 'after_probe',
+                                  'program': self.last['program']})
                 return
             with self.reactor.assert_no_pause():
                 est_print_time = self._est_print_time()
+                program_end_pos = list(self.toolhead.commanded_pos)
                 planned, restart_time = self._discard_plan()
                 v, segments = plan_brake(planned, restart_time,
                                          self._calc_brake_accel)
                 stop_time = self._queue_brake(segments, restart_time)
                 self.last['stop_position'] = self.toolhead.commanded_pos[:3]
+                if program in ('line', 'pause'):
+                    program = self._store_rest(program, planned, restart_time,
+                                               segments, program_end_pos)
                 self._queue_lift()
                 self.toolhead.finish_restart()
         except Exception:
             self._fail()
             raise
-        self._complete(False)
+        self._complete(False, program)
         web_request.send({
             'result': 'stopping', 'velocity': v,
+            'program': self.last['program'],
             'step_window': restart_time - est_print_time,
             'stop_time': stop_time - est_print_time,
             'lift_time': self.toolhead.print_time - est_print_time,
@@ -403,6 +605,60 @@ class QuickStop:
             'lift_time': th.print_time - est_print_time,
             'request_position': self.last['request_position'],
             'stop_position': self.last['stop_position']})
+    # Going on with the program
+    cmd_QUICK_STOP_CONTINUE_help = "Make the moves a quick stop left out"
+    def cmd_QUICK_STOP_CONTINUE(self, gcmd):
+        rest = self._get_rest()
+        if rest is None:
+            raise gcmd.error("quick_stop: no program to go on with")
+        th = self.toolhead
+        gcode_move = self._gcode_move()
+        state = rest['state']
+        # The offsets may have been changed since (eg, by a new tool)
+        shift = [n - o for n, o in zip(gcode_move.homing_position,
+                                       state['homing_position'])]
+        th.get_last_move_time()
+        pos = th.get_position()
+        start_pos = [p + s for p, s in zip(rest['start_pos'], shift)]
+        if math.dist(pos[:3], start_pos[:3]) > RESUME_TOLERANCE:
+            raise gcmd.error(
+                "quick_stop: the program goes on at X%.3f Y%.3f Z%.3f"
+                " - move there first" % tuple(start_pos[:3]))
+        # From here on a further stop collects the moves anew
+        self.rest = None
+        prev_pos = rest['start_pos']
+        old_limits = th.max_accel, th.junction_deviation
+        self.is_replay = True
+        try:
+            for pm in rest['moves']:
+                for i, (o, n) in enumerate(zip(prev_pos, pm.end_pos)):
+                    # Other axes stay where they are unless they take part
+                    if i < 3 or n != o:
+                        pos[i] = n + shift[i]
+                prev_pos = pm.end_pos
+                if pm.accel is not None:
+                    th.max_accel = pm.accel
+                th.junction_deviation = pm.junction_deviation
+                th.move(pos, pm.speed)
+        except self.gcode.aborted_error as e:
+            raise
+        except self.gcode.error as e:
+            self._cancel_program()
+            self._spindle_off(th.get_last_move_time())
+            raise
+        finally:
+            self.is_replay = False
+            th.max_accel, th.junction_deviation = old_limits
+        # Same state as after the last line of the program.  The toolhead is
+        # not there if the program was stopped again.
+        gcode_move.absolute_coord = state['absolute_coord']
+        gcode_move.allow_absolute_extrude = state['allow_absolute_extrude']
+        gcode_move.base_position = [
+            p + s for p, s in zip(state['base_position'], shift)]
+        gcode_move.last_position = list(pos)
+        gcode_move.speed = state['speed']
+        gcode_move.speed_factor = state['speed_factor']
+        gcode_move.extrude_factor = state['extrude_factor']
     # Step window
     cmd_SET_STEP_WINDOW_help = "Generate steps less far ahead (SHORT=1)"
     def cmd_SET_STEP_WINDOW(self, gcmd):
@@ -415,6 +671,7 @@ class QuickStop:
     def get_status(self, eventtime):
         res = dict(self.last)
         res['active'] = self.is_active
+        res['can_continue'] = self._get_rest() is not None
         res['step_window'] = self.motion_queuing.get_step_gen_window()[1]
         return res
 

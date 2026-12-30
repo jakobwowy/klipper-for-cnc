@@ -8,14 +8,14 @@
 # Run with:  python3 test/unit/test_quick_stop.py
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import math, os, random, sys, unittest
+import collections, math, os, random, sys, unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO_ROOT, 'klippy'))
 
 import gcode, toolhead
-from extras import output_pin, quick_stop
+from extras import output_pin, pwm_tool, quick_stop
 
 
 class StubToolhead:
@@ -131,6 +131,55 @@ class PlanBrakeTest(unittest.TestCase):
             (0., []))
         self.assertEqual(quick_stop.position_at([], 5., (9., 9., 9.)),
                          [9., 9., 9.])
+
+
+class RestOfPlanTest(unittest.TestCase):
+    # The part driven plus the rest must be the planned path, exactly once
+    def check(self, planned, end_time, stop_at, accel):
+        v, segments = quick_stop.plan_brake(planned, stop_at, lambda m: accel)
+        rest = quick_stop.rest_of_plan(planned, stop_at, segments)
+        done, _v = plan_length_at(planned, stop_at)
+        done += sum([s.end_dist for s in segments])
+        done -= sum([math.dist(s.start_pos, s.move.start_pos)
+                     for s in segments])
+        total = sum([m.move_d for t, m in planned])
+        missing = sum([math.dist(p, m.end_pos) for p, m in rest])
+        self.assertAlmostEqual(done + missing, total, places=5)
+        if not rest:
+            return
+        if segments:
+            self.assertLess(math.dist(rest[0][0], segments[-1].end_pos), 1e-5)
+        for (p1, m1), (p2, m2) in zip(rest, rest[1:]):
+            self.assertLess(math.dist(m1.end_pos, p2), 1e-9)
+        self.assertEqual(rest[-1][1].end_pos, planned[-1][1].end_pos)
+    def test_random_paths(self):
+        rnd = random.Random(7)
+        for i in range(300):
+            planned, end_time = make_plan(random_points(rnd, 25), 40.)
+            self.check(planned, end_time, rnd.uniform(10., end_time),
+                       rnd.choice([100., 300., 2000.]))
+    def test_before_and_after_the_motion(self):
+        planned, end_time = make_plan([(0., 0., 0.), (10., 0., 0.)], 40.)
+        self.check(planned, end_time, 9., 300.)
+        self.assertEqual(
+            quick_stop.rest_of_plan(planned, end_time + 1., []), [])
+
+
+class SpindleChangeTest(unittest.TestCase):
+    def test_changes_are_found_by_time(self):
+        class Pin:
+            def set_pwm(self, print_time, value):
+                pass
+        pin = pwm_tool.PrinterOutputPin.__new__(pwm_tool.PrinterOutputPin)
+        pin.mcu_pin = Pin()
+        pin.last_value = pin.last_print_time = 0.
+        pin.change_times = collections.deque()
+        pin._set_pin(5., .5)
+        pin._set_pin(6., .5)
+        pin._set_pin(8., .7)
+        self.assertTrue(pin.has_change_in(4., 5.))
+        self.assertFalse(pin.has_change_in(5., 7.))
+        self.assertTrue(pin.has_change_in(5., 9.))
 
 
 class LiftTest(unittest.TestCase):
